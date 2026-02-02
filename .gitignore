@@ -24,8 +24,8 @@ pnpm-debug.log*
 Thumbs.db
 
 
-# ML data & artifacts
-ml/raw_data/
-ml/processed_data/
-ml/**/*.wav
-ml/**/*.pkl
+# # ML data & artifacts
+# ml/raw_data/
+# ml/processed_data/
+# ml/**/*.wav
+# ml/**/*.pkl
