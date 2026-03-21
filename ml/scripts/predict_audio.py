@@ -7,7 +7,7 @@ model = joblib.load("../processed_data/confidence_model.pkl")
 label_encoder = joblib.load("../processed_data/label_encoder.pkl")
 
 # Audio file to test
-AUDIO_FILE = "../test_audio2.wav"   # we will create this
+AUDIO_FILE = "../rakesh1.wav"   # we will create this
 
 # Load audio
 y, sr = librosa.load(AUDIO_FILE, duration=30)

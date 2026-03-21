@@ -1,11 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Mic, Menu, X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 const navLinks = [
   { href: "/", label: "Home" },
@@ -16,7 +16,23 @@ const navLinks = [
 
 export function Navigation() {
   const pathname = usePathname()
+  const router = useRouter()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [isAuthed, setIsAuthed] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const token = window.localStorage.getItem("auth_token")
+    setIsAuthed(!!token)
+  }, [pathname])
+
+  const handleLogout = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("auth_token")
+    }
+    setIsAuthed(false)
+    router.push("/")
+  }
 
   const isAuthPage = pathname === "/login" || pathname === "/signup"
   if (isAuthPage) return null
@@ -49,12 +65,25 @@ export function Navigation() {
         </nav>
 
         <div className="hidden items-center gap-3 md:flex">
-          <Button variant="ghost" asChild>
-            <Link href="/login">Sign In</Link>
-          </Button>
-          <Button asChild>
-            <Link href="/signup">Get Started</Link>
-          </Button>
+          {isAuthed ? (
+            <>
+              <Button variant="outline" asChild>
+                <Link href="/analyze">Go to Analyzer</Link>
+              </Button>
+              <Button variant="ghost" onClick={handleLogout}>
+                Log Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" asChild>
+                <Link href="/login">Sign In</Link>
+              </Button>
+              <Button asChild>
+                <Link href="/signup">Get Started</Link>
+              </Button>
+            </>
+          )}
         </div>
 
         <button
@@ -85,12 +114,25 @@ export function Navigation() {
             ))}
           </nav>
           <div className="mt-4 flex flex-col gap-2">
-            <Button variant="ghost" asChild className="w-full">
-              <Link href="/login">Sign In</Link>
-            </Button>
-            <Button asChild className="w-full">
-              <Link href="/signup">Get Started</Link>
-            </Button>
+            {isAuthed ? (
+              <>
+                <Button asChild className="w-full" onClick={() => setMobileMenuOpen(false)}>
+                  <Link href="/analyze">Go to Analyzer</Link>
+                </Button>
+                <Button variant="ghost" className="w-full" onClick={handleLogout}>
+                  Log Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" asChild className="w-full" onClick={() => setMobileMenuOpen(false)}>
+                  <Link href="/login">Sign In</Link>
+                </Button>
+                <Button asChild className="w-full" onClick={() => setMobileMenuOpen(false)}>
+                  <Link href="/signup">Get Started</Link>
+                </Button>
+              </>
+            )}
           </div>
         </div>
       )}

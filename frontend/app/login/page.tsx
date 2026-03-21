@@ -10,20 +10,53 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Mic } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 export default function LoginPage() {
   const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    setLoading(false)
-    router.push("/")
+    setError(null)
+
+    try {
+      const res = await fetch("http://127.0.0.1:8000/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, password }),
+      })
+
+      if (!res.ok) {
+        let message = "Failed to sign in. Please check your credentials."
+        try {
+          const data = await res.json()
+          if (data?.detail) {
+            message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)
+          }
+        } catch {
+          // ignore
+        }
+        throw new Error(message)
+      }
+
+      const data = await res.json()
+      if (typeof window !== "undefined") {
+        localStorage.setItem("auth_token", data.access_token)
+      }
+      router.push("/analyze")
+    } catch (err) {
+      console.error(err)
+      setError(err instanceof Error ? err.message : "Unexpected error while signing in.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -38,6 +71,11 @@ export default function LoginPage() {
         </CardHeader>
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input

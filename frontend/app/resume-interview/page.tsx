@@ -8,71 +8,176 @@ import { AudioRecorder } from "@/components/audio-recorder"
 import { ConfidenceDisplay } from "@/components/confidence-display"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { generateAnalysisResult, resumeInterviewQuestions, type AnalysisResult } from "@/lib/data"
 import { Loader2, BarChart3, RefreshCw, MessageSquare, FileText, Upload, ChevronRight, Check } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+
+type AnalysisResultApi = {
+  label: string
+  confidence_score: number
+  probabilities: Record<string, number>
+  feedback: string[]
+}
 
 interface AnswerResult {
   question: string
-  result: AnalysisResult
+  result: AnalysisResultApi
+}
+
+type ResumeQuestionsResponse = {
+  summary: string
+  focus_areas: string[]
+  questions: string[]
 }
 
 export default function ResumeInterviewPage() {
   const [resumeUploaded, setResumeUploaded] = useState(false)
   const [resumeName, setResumeName] = useState("")
+  const [resumeFile, setResumeFile] = useState<File | null>(null)
   const [generatingQuestions, setGeneratingQuestions] = useState(false)
   const [questionsGenerated, setQuestionsGenerated] = useState(false)
   const [currentQuestion, setCurrentQuestion] = useState("")
   const [questionIndex, setQuestionIndex] = useState(0)
+  const [questions, setQuestions] = useState<string[]>([])
+  const [summary, setSummary] = useState("")
+  const [focusAreas, setFocusAreas] = useState<string[]>([])
+
+  const [audioBlob, setAudioBlob] = useState<Blob | File | null>(null)
   const [audioReady, setAudioReady] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
-  const [currentResult, setCurrentResult] = useState<AnalysisResult | null>(null)
+  const [currentResult, setCurrentResult] = useState<AnalysisResultApi | null>(null)
   const [answerHistory, setAnswerHistory] = useState<AnswerResult[]>([])
+  const [error, setError] = useState<string | null>(null)
+
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (file && file.type === "application/pdf") {
       setResumeName(file.name)
+      setResumeFile(file)
       setResumeUploaded(true)
+      setError(null)
+    } else if (file) {
+      setError("Please upload a PDF file.")
     }
   }
 
   const handleGenerateQuestions = async () => {
+    if (!resumeFile) return
+
     setGeneratingQuestions(true)
-    await new Promise((resolve) => setTimeout(resolve, 2000))
-    setCurrentQuestion(resumeInterviewQuestions[0])
-    setQuestionIndex(0)
-    setQuestionsGenerated(true)
-    setGeneratingQuestions(false)
+    setError(null)
+
+    try {
+      const formData = new FormData()
+      formData.append("file", resumeFile)
+
+      const res = await fetch("http://127.0.0.1:8000/resume/questions", {
+        method: "POST",
+        body: formData,
+      })
+
+      if (!res.ok) {
+        let message = "Failed to generate questions from resume."
+        try {
+          const data = await res.json()
+          if (data?.detail) {
+            message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)
+          }
+        } catch {
+          // ignore
+        }
+        throw new Error(message)
+      }
+
+      const data = (await res.json()) as ResumeQuestionsResponse
+      setSummary(data.summary)
+      setFocusAreas(data.focus_areas || [])
+      setQuestions(data.questions || [])
+
+      if (data.questions && data.questions.length > 0) {
+        setCurrentQuestion(data.questions[0])
+        setQuestionIndex(0)
+        setQuestionsGenerated(true)
+      } else {
+        throw new Error("Gemini did not return any questions.")
+      }
+    } catch (err) {
+      console.error(err)
+      setError(err instanceof Error ? err.message : "Unexpected error while generating questions.")
+    } finally {
+      setGeneratingQuestions(false)
+    }
   }
 
-  const handleAudioReady = (audioBlob: Blob | null) => {
-    setAudioReady(audioBlob !== null)
+  const handleAudioReady = (blob: Blob | File | null) => {
+    setAudioBlob(blob)
+    setAudioReady(!!blob)
+    if (!blob) {
+      setCurrentResult(null)
+    }
   }
 
   const handleAnalyze = async () => {
+    if (!audioBlob) return
+
     setAnalyzing(true)
-    await new Promise((resolve) => setTimeout(resolve, 2500))
-    const analysisResult = generateAnalysisResult()
-    setCurrentResult(analysisResult)
-    setAnswerHistory((prev) => [
-      { question: currentQuestion, result: analysisResult },
-      ...prev,
-    ])
-    setAnalyzing(false)
+    setError(null)
+
+    try {
+      const file =
+        audioBlob instanceof File
+          ? audioBlob
+          : new File([audioBlob], "answer.wav", { type: "audio/wav" })
+
+      const formData = new FormData()
+      formData.append("file", file)
+
+      const res = await fetch("http://127.0.0.1:8000/analyze", {
+        method: "POST",
+        body: formData,
+      })
+
+      if (!res.ok) {
+        let message = "Failed to analyze answer audio."
+        try {
+          const data = await res.json()
+          if (data?.detail) {
+            message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)
+          }
+        } catch {
+          // ignore
+        }
+        throw new Error(message)
+      }
+
+      const analysisResult = (await res.json()) as AnalysisResultApi
+      setCurrentResult(analysisResult)
+      setAnswerHistory((prev) => [
+        { question: currentQuestion, result: analysisResult },
+        ...prev,
+      ])
+    } catch (err) {
+      console.error(err)
+      setError(err instanceof Error ? err.message : "Unexpected error while analyzing answer.")
+    } finally {
+      setAnalyzing(false)
+    }
   }
 
   const handleNextQuestion = () => {
-    const nextIndex = (questionIndex + 1) % resumeInterviewQuestions.length
+    if (!questions.length) return
+    const nextIndex = (questionIndex + 1) % questions.length
     setQuestionIndex(nextIndex)
-    setCurrentQuestion(resumeInterviewQuestions[nextIndex])
+    setCurrentQuestion(questions[nextIndex])
     setCurrentResult(null)
     setAudioReady(false)
+    setAudioBlob(null)
   }
 
   const averageScore = answerHistory.length > 0
-    ? Math.round(answerHistory.reduce((sum, a) => sum + a.result.confidenceScore, 0) / answerHistory.length)
+    ? Math.round(answerHistory.reduce((sum, a) => sum + a.result.confidence_score, 0) / answerHistory.length)
     : null
 
   return (
@@ -85,9 +190,17 @@ export default function ResumeInterviewPage() {
             Resume-Based Interview
           </h1>
           <p className="text-muted-foreground">
-            Upload your resume to get personalized interview questions
+            Upload your resume and let AI generate tailored interview questions from your experience.
           </p>
         </div>
+
+        {error && (
+          <div className="mx-auto mb-6 max-w-3xl">
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          </div>
+        )}
 
         {!questionsGenerated ? (
           /* Resume Upload Section */
@@ -181,6 +294,39 @@ export default function ResumeInterviewPage() {
               </div>
             )}
 
+            {summary && (
+              <div className="mx-auto mb-8 max-w-3xl text-left">
+                <Card className="border-border">
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <ChevronRight className="h-4 w-4 text-primary" />
+                      Resume Summary & Focus Areas
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <p className="text-sm text-foreground">{summary}</p>
+                    {focusAreas.length > 0 && (
+                      <div>
+                        <p className="mb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                          Focus Areas
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {focusAreas.map((area, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-full bg-primary/5 px-3 py-1 text-xs text-primary border border-primary/20"
+                            >
+                              {area}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
             <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-2">
               {/* Left Column - Question & Recording */}
               <div className="space-y-6">
@@ -199,7 +345,7 @@ export default function ResumeInterviewPage() {
                         <CardTitle>Question {questionIndex + 1}</CardTitle>
                       </div>
                       <span className="text-sm text-muted-foreground">
-                        {questionIndex + 1} of {resumeInterviewQuestions.length}
+                        {questionIndex + 1} of {questions.length}
                       </span>
                     </div>
                   </CardHeader>
